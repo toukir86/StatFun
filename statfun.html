@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StatFun Tool | Syed Toukir Ahmed Noor</title>
+<link rel="stylesheet" href="css/styles.css">
+<style>
+header{background:var(--navy);padding:2rem 0 3rem;color:white;border-bottom:3px solid var(--gold)}
+header a{color:var(--gold-light)}h1{color:white;margin-top:1.2rem}header p{color:#d8e2ed}
+main{display:grid;grid-template-columns:220px minmax(0,1fr);gap:2rem;margin:2rem auto}
+nav{display:flex;flex-direction:column;gap:.35rem}button,nav a,input,select,textarea{font:inherit;border:1px solid var(--border-mid);border-radius:9px;padding:.6rem .85rem;color:var(--navy);background:white}
+button,nav a{cursor:pointer;text-align:left;text-decoration:none;font-weight:500}
+button:hover,nav a:hover{border-color:var(--gold)}
+button[aria-pressed=true],form button{background:var(--navy);color:white}
+section{background:white;border:1px solid var(--border);border-radius:16px;padding:clamp(1rem,4vw,2rem);min-width:0}
+label{display:grid;gap:.25rem;font-weight:500;margin:.8rem 0}
+input,select,textarea{width:100%;min-width:0}textarea{resize:vertical}
+output{display:block;font-weight:500;margin:1rem 0;white-space:pre-wrap;overflow-wrap:anywhere}
+canvas{width:100%;height:260px}canvas[hidden]{display:none}
+#hint{margin-top:.5rem}#download{font-size:.9rem}
+@media(max-width:760px){main{grid-template-columns:1fr;gap:1rem}nav{display:grid;grid-template-columns:1fr 1fr}nav>*{font-size:.88rem}}
+main{align-items:start}#tools{max-height:72vh;overflow:auto;padding:0 .4rem .5rem 0;scrollbar-color:#a8baca transparent}#filter{position:sticky;top:0;border-color:#8299ad}#tools [hidden]{display:none}#result:not(:empty){padding:1rem;background:#edf7f5;border-left:4px solid #216b73} @media(max-width:760px){#tools{max-height:32vh;grid-template-columns:repeat(2,minmax(0,1fr))}#filter{grid-column:1/-1}#tools button,#tools a{padding:.45rem;overflow-wrap:anywhere}}
+</style>
+</head>
+<body>
+<header><div class="container"><a href="https://toukir86.github.io/#awards">Back to portfolio</a><h1>StatFun Tool</h1><p>Explore data, run experiments and practise statistics.</p></div></header>
+<main class="container">
+<nav aria-label="Statistical tools" id="tools"><input autocomplete="off" id="filter" type="search" placeholder="Find a tool…" aria-label="Find a tool"><a href="reference-generator.html">Reference Generator</a><a href="study-planner.html">Sample size planner</a><a href="data-lab.html">Data Lab</a><a href="sampling-lab.html">Sampling Lab</a><span hidden id="empty">No matches. Try a shorter name.</span></nav>
+<section><h2 id="title"></h2><p id="hint"></p>
+<form id="form"><div id="fields"></div><button id="run">Calculate</button></form>
+<output id="result" aria-live="polite"></output>
+<canvas hidden id="plot" width="1200" height="520" aria-label="Data plot"></canvas>
+<a id="download" hidden download="statfun.png">Save chart as PNG</a>
+</section></main>
+<script>
+const get = id => document.getElementById(id);
+const canvas = get('plot');
+const ctx = canvas.getContext('2d');
+const mean = values => values.reduce((sum,x)=>sum+x,0)/values.length;
+const round = x => Number(x.toFixed(4));
+function check(valid,message){if(!valid) throw Error(message)}
+function numbers(value){
+  check(!/(^|[,;])\s*([,;]|$)/.test(value.trim()),'Fill in missing values.');
+  const data=value.trim().split(/[\s,;]+/).map(Number);
+  check(value.trim() && data.length<=10000 && data.every(Number.isFinite),'Enter up to 10,000 numbers separated by spaces or commas.');
+  return data;
+}
+function draw(x,y,style){
+  canvas.hidden=false;
+  ctx.fillStyle='#faf8f4';ctx.fillRect(0,0,1200,520);
+  const minX=Math.min(...x),maxX=Math.max(...x);
+  const minY=Math.min(0,...y),maxY=Math.max(0,...y);
+  const px=v=>160+940*(v-minX)/(maxX-minX||1);
+  const py=v=>430-365*(v-minY)/(maxY-minY||1);
+  ctx.font='26px sans-serif';ctx.textAlign='right';
+  for(let i=0;i<=4;i++){
+    const value=minY+(maxY-minY)*i/4;
+    ctx.fillStyle='#d4dce3';ctx.fillRect(100,py(value),1030,2);
+    ctx.fillStyle='#243c56';ctx.fillText(round(value),94,py(value)+8);
+  }
+  ctx.textAlign='center';
+  for(let i=0;i<x.length;i+=Math.max(1,Math.ceil(x.length/7))){
+    ctx.fillText(round(x[i]),px(x[i]),477);
+  }
+  ctx.fillStyle='#216b73';ctx.strokeStyle='#216b73';ctx.lineWidth=4;
+  if(style==='Line'){
+    ctx.beginPath();y.forEach((v,i)=>ctx.lineTo(px(x[i]),py(v)));ctx.stroke();
+  }
+  y.forEach((v,i)=>{
+    if(style==='Bars'){
+      const w=Math.min(72,870/y.length);
+      ctx.fillRect(px(x[i])-w/2,py(0),w,py(v)-py(0));
+    }else{ctx.beginPath();ctx.arc(px(x[i]),py(v),6,0,Math.PI*2);ctx.fill()}
+  });
+  get('download').href=canvas.toDataURL();get('download').hidden=false;
+}
+const series=['Values','12, 16, 9, 22, 18, 25, 14, 30'];
+const seq=n=>Array.from({length:n},(_,i)=>i);
+const whole=(n,min,max)=>check(Number.isInteger(n)&&n>=min&&n<=max,'Enter a whole number from '+min+' to '+max+'.');
+const prob=p=>check(p>=0&&p<=1,'Use probabilities from 0 to 1.');
+const pct=p=>round(100*p)+'%';
+const sorted=v=>numbers(v).sort((a,b)=>a-b);
+const quant=(a,p)=>{const i=(a.length-1)*p,l=Math.floor(i);return a[l]+(i-l)*(a[Math.ceil(i)]-a[l])};
+const tools=[
+['Data visualizer','Plot values in observation order. The horizontal axis shows the observation number.',[series,['Chart',['Bars','Line','Dots']]],'Draw chart',([v,style])=>{
+  const a=numbers(v);draw(a.map((_,i)=>i+1),a,style);return a.length+' observations · Mean '+round(mean(a));
+}],
+['Summary statistics','Explore the centre and spread of your data.',[series],'Summarize',([v])=>{
+  const a=numbers(v).sort((a,b)=>a-b),n=a.length,m=mean(a);
+  const median=(a[Math.floor((n-1)/2)]+a[Math.floor(n/2)])/2;
+  return 'Count '+n+' · Mean '+round(m)+' · Median '+round(median)+'\nMinimum '+a[0]+' · Maximum '+a[n-1]+' · Sample SD '+(n>1?round(Math.sqrt(a.reduce((s,x)=>s+(x-m)**2,0)/(n-1))):'undefined');
+}],
+['Random numbers','Generate integers within an inclusive range. Repeats are allowed.',[['Minimum',1],['Maximum',100],['How many',10]],'Generate',([a,b,n])=>{
+  check([a,b,n].every(Number.isSafeInteger)&&a<=b&&n>=1&&n<=10000&&Number.isSafeInteger(b-a+1),'Use ordered integer bounds and a count of 1–10,000.');
+  return Array.from({length:n},()=>a+Math.floor(Math.random()*(b-a+1))).join(', ');
+}],
+['Random sample','Sample entries without replacement. Enter one item per line.',[['Population','Dhaka\nSylhet\nKhulna\nRajshahi\nBarishal\nRangpur'],['Sample size',3]],'Draw sample',([v,n])=>{
+  const pool=v.split(/\n/).map(x=>x.trim()).filter(Boolean);
+  check(Number.isInteger(n)&&n>0&&n<=pool.length,'Choose a whole number between 1 and the population size.');
+  for(let i=0;i<n;i++){const j=i+Math.floor(Math.random()*(pool.length-i));[pool[i],pool[j]]=[pool[j],pool[i]]}
+  return pool.slice(0,n).join('\n');
+}],
+['CGPA calculator','Enter credits and grade points on each line, separated by a comma. Grades are weighted by credits.',[['Credits, grade points','3, 3.75\n4, 3.50\n2, 4.00'],['Maximum grade point',4]],'Calculate CGPA',([v,scale])=>{
+  let credits=0,points=0;
+  for(const row of v.trim().split(/\n/)){
+    const pair=numbers(row);const [c,g]=pair;
+    check(pair.length===2&&c>0&&g>=0&&g<=scale&&scale>0,'Check the credits and grade range on each line.');
+    credits+=c;points+=c*g;
+  }
+  return 'CGPA '+(points/credits).toFixed(2)+' / '+scale+' · Credits '+round(credits);
+}],
+['Correlation','Enter paired observations in matching order. The plot shows Y against X.',[['X values','1,2,3,4,5,6'],['Y values','2,5,4,8,7,10']],'Calculate Pearson r',([x,y])=>{
+  const a=numbers(x),b=numbers(y);
+  check(a.length===b.length&&a.length>=2,'Enter equal-length lists with at least two pairs.');
+  const ax=mean(a),by=mean(b);
+  let xx=0,yy=0,xy=0;
+  a.forEach((v,i)=>{xx+=(v-ax)**2;yy+=(b[i]-by)**2;xy+=(v-ax)*(b[i]-by)});
+  check(xx>0&&yy>0,'Both variables must vary.');
+  const pairs=a.map((v,i)=>[v,b[i]]).sort((p,q)=>p[0]-q[0]);
+  draw(pairs.map(p=>p[0]),pairs.map(p=>p[1]),'Dots');
+  return 'Pearson r = '+round(xy/Math.sqrt(xx*yy))+' · Pairs '+a.length;
+}],
+['Z-score','Measure how far a value lies from the mean in standard deviations.',[['Value',85],['Mean',70],['Standard deviation',10]],'Calculate',([x,m,s])=>{
+  check(s>0,'Standard deviation must be positive.');return 'z = '+round((x-m)/s);
+}],
+['Coin experiment','Simulate independent tosses. Try increasing the number of tosses and compare the observed percentage with the probability.',[['Number of tosses',100],['Probability of heads',0.5]],'Toss coins',([n,p])=>{
+  check(Number.isInteger(n)&&n>0&&n<=1000000&&p>=0&&p<=1,'Use 1–1,000,000 tosses and a probability between 0 and 1.');
+  let heads=0;for(let i=0;i<n;i++)if(Math.random()<p)heads++;
+  return 'Heads '+heads+' · Tails '+(n-heads)+' · Observed heads '+round(100*heads/n)+'%';
+}],
+['Birthday paradox','Assume 365 equally likely birthdays. The curve shows the chance of at least one shared birthday by group size.',[['Group size',23]],'Find probability',([n])=>{
+ whole(n,1,366);let unique=1;const x=seq(n).map(i=>i+1),y=x.map(i=>1-(unique*=(366-i)/365));
+ draw(x,y,'Line');return 'Shared birthday '+pct(1-unique)+' · All different '+pct(unique);
+}],
+['Dice sums','Compare the exact probabilities of different totals for fair six-sided dice. The bars show probability by sum.',[['Dice',2],['Target sum',7]],'Roll distribution',([n,t])=>{
+ whole(n,1,12);whole(t,n,6*n);let a=[1];for(let i=0;i<n;i++){let b=seq(a.length+5).fill(0);a.forEach((p,j)=>{for(let k=0;k<6;k++)b[j+k]+=p/6});a=b}
+ draw(a.map((_,i)=>i+n),a,'Bars');return 'Exactly '+t+' · '+pct(a[t-n])+'\nAt least '+t+' · '+pct(a.slice(t-n).reduce((s,p)=>s+p,0));
+}],
+['Monty Hall','A host who knows the prize location always reveals an empty door, then offers a switch. Compare both strategies on the same games.',[['Games',1000]],'Play games',([n])=>{
+ whole(n,1,100000);let wins=0;for(let i=0;i<n;i++)if(Math.random()<1/3)wins++;
+ draw([1,2],[wins,n-wins],'Bars');return '1 · Stay '+wins+' wins ('+pct(wins/n)+')\n2 · Switch '+(n-wins)+' wins ('+pct(1-wins/n)+')\nExpected win rates · Stay 1/3, switch 2/3';
+}],
+['Bayes explorer','Update the chance of a hypothesis H after observing evidence E. Compare the prior (1) with the posterior (2).',[['Prior P(H)',0.1],['P(E given H)',0.9],['P(E given alternative)',0.1]],'Update belief',([p,a,b])=>{
+ [p,a,b].forEach(prob);const e=p*a+(1-p)*b;check(e>0,'The evidence is impossible under these inputs.');draw([1,2],[p,p*a/e],'Bars');return 'P(H given E) '+pct(p*a/e)+' · P(E) '+pct(e);
+}],
+['Binomial calculator','Count successes across independent trials with constant probability. Bars show probability by success count.',[['Trials',10],['Success probability',0.5],['Successes',5]],'Find chances',([n,p,k])=>{
+ whole(n,1,200);whole(k,0,n);prob(p);const a=seq(n+1).fill(0);a[0]=1;
+ for(let i=1;i<=n;i++)for(let j=i;j>=0;j--)a[j]=a[j]*(1-p)+(j?a[j-1]*p:0);
+ draw(seq(n+1),a,'Bars');return 'Exactly '+k+' · '+pct(a[k])+'\nAt most '+k+' · '+pct(a.slice(0,k+1).reduce((s,x)=>s+x,0))+'\nExpected successes '+round(n*p);
+}],
+['Poisson arrivals','Model independent arrivals at a constant average rate per interval. The chart shows probabilities by count.',[['Mean arrivals',3],['Target count',2]],'Calculate probability',([m,k])=>{
+ check(m>0&&m<=100,'Use a mean above 0 and up to 100.');whole(k,0,200);
+ const a=[Math.exp(-m)];for(let i=1;i<=Math.max(k,Math.ceil(m+5*Math.sqrt(m)));i++)a.push(a[i-1]*m/i);
+ draw(seq(a.length),a,'Bars');return 'Exactly '+k+' · '+pct(a[k])+'\nMore than '+k+' · '+pct(Math.max(0,1-a.slice(0,k+1).reduce((s,x)=>s+x,0)));
+}],
+['Random walk','Walk one step right or left each turn. The line tracks your position. Compare your endpoint with its expected value.',[['Steps',100],['Probability of moving right',0.5]],'Take a walk',([n,p])=>{
+ whole(n,1,1000);prob(p);const a=[0];for(let i=0;i<n;i++)a.push(a[i]+(Math.random()<p?1:-1));draw(seq(n+1),a,'Line');
+ return 'Final position '+a[n]+' · Expected position '+round(n*(2*p-1))+'\nRange '+Math.min(...a)+' to '+Math.max(...a);
+}],
+['Monte Carlo π','Sample points in a unit square. Four times the fraction within one unit of the origin estimates π. The curve tracks the estimate by sample count.',[['Points',10000]],'Estimate π',([n])=>{
+ whole(n,1,1000000);let hits=0;const x=[],y=[];for(let i=1;i<=n;i++){if(Math.random()**2+Math.random()**2<=1)hits++;if(i%Math.ceil(n/100)===0||i===n){x.push(i);y.push(4*hits/i)}}
+ draw(x,y,'Line');return 'Estimate '+round(4*hits/n)+' · Absolute error '+round(Math.abs(Math.PI-4*hits/n))+' · Inside '+hits;
+}],
+['Coupon collector','How many random packs until you collect every design? Each pack holds one equally likely design. Compare the simulated draws with the theoretical average.',[['Designs',10]],'Collect a set',([n])=>{
+ whole(n,1,100);const seen=new Set(),x=[],y=[];let draws=0;
+ while(seen.size<n){draws++;const before=seen.size;seen.add(Math.floor(Math.random()*n));if(seen.size>before){x.push(draws);y.push(seen.size)}}
+ draw(x,y,'Line');return 'Packs '+draws+' · Repeats '+(draws-n)+' · Expected packs '+round(n*seq(n).reduce((s,i)=>s+1/(i+1),0));
+}],
+['Shannon entropy','Compare uncertainty across categories. Enter counts in category order, including zeros. The bars show proportions.',[['Category counts','25,25,25,25']],'Measure uncertainty',([v])=>{
+ const a=numbers(v);whole(a.length,2,200);a.forEach(c=>whole(c,0,1e9));const n=a.reduce((s,c)=>s+c,0);check(n>0,'Enter at least one positive count.');
+ const p=a.map(c=>c/n),h=p.reduce((s,x)=>x?s-x*Math.log2(x):s,0);draw(seq(a.length).map(i=>i+1),p,'Bars');return 'Entropy '+round(h)+' bits · Maximum '+round(Math.log2(a.length))+' bits · Effective categories '+round(2**h);
+}],
+['Lorenz curve','Enter nonnegative amounts per person. The curve shows cumulative population share against cumulative amount share. Equal amounts give a Gini of zero.',[['Amounts','0,0,50,50']],'Measure inequality',([v])=>{
+ const a=sorted(v),n=a.length,total=a.reduce((s,x)=>s+x,0);check(a[0]>=0&&total>0&&Number.isFinite(total),'Use nonnegative values with a positive finite sum.');
+ let s=0;const y=[0,...a.map(x=>(s+=x)/total)];draw(seq(n+1).map(i=>i/n),y,'Line');return 'Gini coefficient '+round(1-(2*y.reduce((t,x)=>t+x,0)-1)/n)+' · Population '+n;
+}],
+['Outlier detective','Flag observations beyond 1.5 times the interquartile range from either quartile. Quartiles use linear interpolation. Review flagged values before excluding them.',[['Values','2,3,4,5,6,7,50']],'Check values',([v])=>{
+ const a=sorted(v);check(a.length>=4,'Enter at least four values.');const l=quant(a,.25),u=quant(a,.75),d=1.5*(u-l);
+ const flags=a.filter(x=>x<l-d||x>u+d);return 'Q1 '+round(l)+' · Q3 '+round(u)+' · IQR '+round(u-l)+'\nFences '+round(l-d)+' to '+round(u+d)+'\nFlagged '+flags.length+' · '+(flags.join(', ')||'None');
+}],
+['Percentile finder','Locate a percentile between ordered observations with linear interpolation. The chart shows percentile versus value.',[['Values','10,20,30,40,50'],['Percentile',90]],'Find cutoff',([v,p])=>{
+ check(p>=0&&p<=100,'Choose a percentile from 0 to 100.');const a=sorted(v),x=seq(101);draw(x,x.map(i=>quant(a,i/100)),'Line');return 'P'+p+' = '+round(quant(a,p/100))+' · Median '+round(quant(a,.5));
+}],
+['Moving average','Smooth an ordered series using a trailing window. The chart begins at the first complete window.',[['Time series','2,4,6,8,10,12'],['Window length',3]],'Smooth series',([v,k])=>{
+ const a=numbers(v);whole(k,1,a.length);let sum=0;const b=[];a.forEach((x,i)=>{sum+=x;if(i>=k)sum-=a[i-k];if(i>=k-1)b.push(sum/k)});
+ draw(b.map((_,i)=>i+k),b,'Line');return 'Latest average '+round(b[b.length-1])+'\n'+b.map(round).join(', ');
+}],
+['Growth tracker','Explore compound growth with no deposits or withdrawals. Each point shows the value after a complete period.',[['Starting value',100],['Growth per period (%)',10],['Periods',3]],'Project growth',([v,r,n])=>{
+ whole(n,1,200);check(v>0&&r>=-100,'Use a positive start and a growth rate of at least −100%.');const x=seq(n+1),a=x.map(i=>v*(1+r/100)**i);check(Number.isFinite(a[n]),'Reduce the rate or duration.');draw(x,a,'Line');return 'Final value '+round(a[n])+' · Change '+round(a[n]-v);
+}],
+['Wilson interval','Estimate a population proportion with a 95% Wilson score interval for independent binary observations.',[['Successes',50],['Sample size',100]],'Estimate interval',([k,n])=>{
+ whole(n,1,1e9);whole(k,0,n);const p=k/n,z=1.959964,d=1+z*z/n,c=(p+z*z/(2*n))/d,h=z*Math.sqrt((p*(1-p)+z*z/(4*n))/n)/d;
+ return 'Observed '+pct(p)+' · 95% interval '+pct(Math.max(0,c-h))+' to '+pct(Math.min(1,c+h));
+}],
+['Cohen’s d','Compare two independent group means using a pooled sample standard deviation. Positive values indicate a higher mean in group A.',[['Mean A',12],['SD A',4],['Size A',25],['Mean B',10],['SD B',4],['Size B',25]],'Compare groups',([a,s,n,b,t,m])=>{
+ whole(n,2,1e9);whole(m,2,1e9);check(s>=0&&t>=0&&s+t>0,'Enter nonnegative SDs with at least one above zero.');
+ const pooled=Math.sqrt(((n-1)*s*s+(m-1)*t*t)/(n+m-2));return 'Cohen’s d '+round((a-b)/pooled)+' · Pooled SD '+round(pooled)+' · Mean difference '+round(a-b);
+}],
+['Risk comparison','Compare event rates across two independent groups. Ratios use group B as the reference.',[['Events A',20],['Total A',100],['Events B',10],['Total B',100]],'Compare rates',([a,n,b,m])=>{
+ whole(n,1,1e9);whole(m,1,1e9);whole(a,0,n);whole(b,0,m);return 'A '+pct(a/n)+' · B '+pct(b/m)+'\nDifference '+round(100*(a/n-b/m))+' percentage points\nRisk ratio '+(b?round(a*m/(b*n)):'undefined')+' · Odds ratio '+(b&&n>a?round(a*(m-b)/(b*(n-a))):'undefined');
+}],
+['Agreement lab','Compare two raters with binary classifications. Cohen’s kappa adjusts their observed agreement for expected agreement under independence.',[['Both yes',40],['A only',10],['B only',10],['Both no',40]],'Measure agreement',([a,b,c,d])=>{
+ [a,b,c,d].forEach(v=>whole(v,0,1e9));const n=a+b+c+d;check(n>0,'Enter at least one rating pair.');const o=(a+d)/n,e=((a+b)*(a+c)+(c+d)*(b+d))/(n*n);
+ return 'Observed '+pct(o)+' · Expected '+pct(e)+' · Kappa '+(e===1?'undefined':round((o-e)/(1-e)));
+}],
+['Benjamini–Hochberg','Adjust a family of p-values for multiple testing. Use for independent or suitably positively dependent tests. Results follow the input order.',[['P-values','0.01,0.04,0.03,0.2'],['False discovery rate',0.05]],'Adjust p-values',([v,q])=>{
+ const a=numbers(v);a.forEach(prob);prob(q);const order=seq(a.length).sort((i,j)=>a[i]-a[j]),out=[];let prev=1;
+ for(let i=a.length-1;i>=0;i--){const j=order[i];prev=Math.min(prev,a[j]*a.length/(i+1));out[j]='Test '+(j+1)+' · '+a[j]+' → '+Number(prev.toPrecision(6))+(prev<=q?' · Reject':' · Retain')}
+ return out.join('\n');
+}]
+];
+let active;
+function calculate(event){
+  event?.preventDefault();canvas.hidden=true;get('download').hidden=true;
+  try{
+    const values=Array.from(get('fields').querySelectorAll('input,select,textarea'),el=>el.type==='number'?el.valueAsNumber:el.value);
+    check(values.every(v=>typeof v!=='number'||Number.isFinite(v)),'Complete all numeric fields.');
+    const answer=active[4](values);
+    check(!/\b(?:Infinity|NaN)\b/.test(answer)||active[0]==='Random sample','Use smaller values to avoid numeric overflow.');
+    get('result').textContent=answer;
+  }catch(error){get('result').textContent=error.message}
+}
+function selectTool(tool,button){
+  active=tool;get('title').textContent=tool[0];get('hint').textContent=tool[1];get('run').textContent=tool[3];
+  get('fields').replaceChildren();
+  for(const [name,value] of tool[2]){
+    const label=document.createElement('label');label.textContent=name;
+    const input=document.createElement(Array.isArray(value)?'select':typeof value==='number'?'input':'textarea');
+    if(Array.isArray(value))value.forEach(v=>input.add(new Option(v,v)));
+    else{
+      if(typeof value==='number'){input.type='number';input.step='any'}else input.rows=4;
+      input.value=value;
+    }
+    input.required=true;label.append(input);get('fields').append(label);
+  }
+  get('tools').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+  calculate();
+}
+get('form').addEventListener('submit',calculate);
+for(const tool of tools){
+  const button=document.createElement('button');button.textContent=tool[0];
+  button.onclick=()=>selectTool(tool,button);get('tools').append(button);
+}
+get('filter').oninput=e=>{
+ for(const item of get('tools').querySelectorAll('button,a')) item.hidden=!item.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase());
+ get('empty').hidden=!!get('tools').querySelector('button:not([hidden]),a:not([hidden])');
+ get('tools').scrollTop=0;
+};
+get('tools').querySelector('button').click();
+</script>
+</body></html>
